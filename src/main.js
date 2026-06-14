@@ -1,8 +1,14 @@
 import './styles.css';
+import { connectSearch } from './controller.js';
+import { getMatchUrl } from './search.js';
+import { connectPatches, filterByPatches } from './patches.js';
 
 const regions = ['americas', 'europe', 'asia', 'sea'];
-const batchSize = 100;
-
+const patchSeasons = [
+  { label: 'Current season', prefix: '16', patches: 23 },
+  { label: '2025 season', prefix: '15', patches: 24 },
+  { label: '2024 season', prefix: '14', patches: 24 }
+];
 const queueNames = new Map([
   [400, 'Draft Pick'],
   [420, 'Ranked Solo/Duo'],
@@ -28,265 +34,69 @@ const queueNames = new Map([
 
 document.querySelector('#app').innerHTML = `
   <main class="shell">
-    <section class="hero">
-      <nav class="topbar" aria-label="DuoTrace">
-        <a class="brand" href="./" aria-label="DuoTrace home">
-          <span class="brand-mark" aria-hidden="true">D</span>
-          <span>DuoTrace</span>
-        </a>
-        <a class="nav-link" href="https://developer.riotgames.com/" target="_blank" rel="noreferrer">Get a Riot key</a>
-      </nav>
-
-      <div class="hero-grid">
-        <div class="hero-copy">
-          <h1>Find games two Riot IDs shared.</h1>
-          <p>
-            Paste your Riot API key, enter two players, and scan match history from
-            newest to oldest available.
-          </p>
-        </div>
-        <aside class="summary-card" aria-live="polite">
-          <span>Scan mode</span>
-          <strong id="scanLabel">Full available history</strong>
-          <small id="regionLabel">Routing: Americas</small>
-        </aside>
-      </div>
-    </section>
-
-    <section class="lookup-panel">
+    <nav class="topbar" aria-label="DuoTrace">
+      <a class="brand" href="./" aria-label="DuoTrace home"><span class="brand-word">Duo<span>Trace</span></span></a>
+      <span class="product-context">League of Legends</span>
+    </nav>
+    <section class="lookup-panel" aria-labelledby="lookupTitle">
+      <div class="lookup-heading"><h1 id="lookupTitle">Shared match history</h1><p>Find games played together or against each other.</p></div>
       <form id="lookupForm" class="lookup-form">
-        <label class="key-field">
-          <span>Riot API key</span>
-          <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="RGAPI-..." required />
-        </label>
-
-        <div class="form-grid">
-          <label>
-            <span>First Riot ID</span>
-            <input id="playerOne" autocomplete="off" spellcheck="false" placeholder="GameName#TAG" required />
-          </label>
-          <label>
-            <span>Second Riot ID</span>
-            <input id="playerTwo" autocomplete="off" spellcheck="false" placeholder="SecondName#TAG" required />
-          </label>
-          <label>
-            <span>Routing region</span>
-            <select id="region">
-              ${regions.map((region) => `<option value="${region}">${titleCase(region)}</option>`).join('')}
-            </select>
-          </label>
+        <div class="query-grid">
+          <label><span>First Riot ID</span><input id="playerOne" autocomplete="off" spellcheck="false" placeholder="GameName#TAG" required /></label>
+          <label><span>Second Riot ID</span><input id="playerTwo" autocomplete="off" spellcheck="false" placeholder="GameName#TAG" required /></label>
+          <label class="region-field"><span>Region</span><select id="region">${regions.map((region) => `<option value="${region}">${titleCase(region)}</option>`).join('')}</select></label>
         </div>
-
-        <div class="actions">
-          <button id="submitButton" type="submit">Check shared games</button>
-          <button id="clearButton" type="button" class="secondary">Clear results</button>
+        <fieldset id="patchFilter" aria-describedby="patchSelection"></fieldset>
+        <p id="patchError" class="field-error" role="alert" hidden></p>
+        <div class="search-footer">
+          <span id="patchSelection" aria-live="polite"></span>
+          <div class="actions"><button id="submitButton" type="submit">Find games</button><button id="stopButton" type="button" class="secondary" hidden>Stop search</button></div>
         </div>
       </form>
+      <p class="limitations-panel">Older matches may be unavailable from Riot.</p>
     </section>
-
-    <section class="results" aria-live="polite">
-      <div id="message" class="message">
-        Enter both Riot IDs to search for shared matches.
-      </div>
+    <section id="duoSummary" class="duo-summary" hidden aria-live="polite"><h2>Shared-game summary</h2><div id="duoSummaryMetrics" class="duo-summary-grid"></div></section>
+    <section class="results" aria-label="Search results">
+      <div class="results-heading"><h2>Matches</h2><div class="results-tools"><span id="resultCount"></span><button id="clearButton" type="button" class="secondary" hidden>Clear results</button></div></div>
+      <div id="message" class="message" role="status" hidden></div>
       <div id="resultList" class="result-list"></div>
+      <div id="emptyState" class="empty-state"><h3>No search yet</h3><p>Enter two Riot IDs to see the games they share.</p></div>
     </section>
   </main>
 `;
+connectPatches(
+  patchSeasons.flatMap(({ prefix, patches }) =>
+    Array.from(
+      { length: patches },
+      (_, index) => `${prefix}.${patches - index}`
+    )
+  )
+);
 
-const form = document.querySelector('#lookupForm');
-const message = document.querySelector('#message');
 const resultList = document.querySelector('#resultList');
-const submitButton = document.querySelector('#submitButton');
-const clearButton = document.querySelector('#clearButton');
-const region = document.querySelector('#region');
-const regionLabel = document.querySelector('#regionLabel');
-const apiKey = document.querySelector('#apiKey');
-
-updateRegionLabel();
-
-window.addEventListener('pageshow', updateRegionLabel);
-
-apiKey.addEventListener('input', () => {
-  const normalized = normalizeApiKey(apiKey.value);
-
-  if (apiKey.value !== normalized) {
-    apiKey.value = normalized;
-  }
+const duoSummary = document.querySelector('#duoSummary');
+const duoSummaryMetrics = document.querySelector('#duoSummaryMetrics');
+connectSearch({
+  formatMatch,
+  filterMatches: (matches, input) => filterByPatches(matches, input.patches),
+  sortMatches,
+  renderSummary: renderDuoSummary,
+  renderResults
 });
-
-region.addEventListener('change', updateRegionLabel);
-
-function updateRegionLabel() {
-  regionLabel.textContent = `Routing: ${titleCase(region.value)}`;
-}
-
-clearButton.addEventListener('click', () => {
-  resultList.innerHTML = '';
-  setMessage('Enter both Riot IDs to search for shared matches.');
-});
-
-form.addEventListener('submit', async (event) => {
-  event.preventDefault();
-  submitButton.disabled = true;
-  submitButton.textContent = 'Scanning...';
-  resultList.innerHTML = '';
-  setMessage('Resolving Riot accounts.');
-
-  try {
-    const input = getLookupInput();
-    const client = createRiotClient(input);
-    const [firstAccount, secondAccount] = await Promise.all([
-      client.account(input.first),
-      client.account(input.second)
-    ]);
-
-    const sharedIds = await findSharedMatchIds(client, firstAccount.puuid, secondAccount.puuid);
-
-    if (!sharedIds.length) {
-      setMessage('No shared matches found in the available match history for both players.');
-      return;
-    }
-
-    const matches = [];
-
-    for (const [index, id] of sharedIds.entries()) {
-      setMessage(`Loading shared match ${index + 1} of ${sharedIds.length}.`);
-      const match = await client.match(id);
-      matches.push(formatMatch(match, firstAccount.puuid, secondAccount.puuid));
-    }
-
-    renderResults(matches);
-    setMessage(`${matches.length} shared match${matches.length === 1 ? '' : 'es'} found.`);
-  } catch (error) {
-    setMessage(error.message || 'Something went wrong while checking match history.');
-  } finally {
-    submitButton.disabled = false;
-    submitButton.textContent = 'Check shared games';
-  }
-});
-
-function getLookupInput() {
-  const normalizedApiKey = normalizeApiKey(apiKey.value);
-  apiKey.value = normalizedApiKey;
-
-  if (!/^RGAPI-[0-9a-f-]{36}$/i.test(normalizedApiKey)) {
-    throw new Error('Use the full Riot development key format: RGAPI-xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx.');
-  }
-
-  return {
-    apiKey: normalizedApiKey,
-    first: parseRiotId(document.querySelector('#playerOne').value),
-    second: parseRiotId(document.querySelector('#playerTwo').value),
-    region: region.value
-  };
-}
-
-function normalizeApiKey(value) {
-  return value
-    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
-    .trim();
-}
-
-function parseRiotId(value) {
-  const parts = value.trim().split('#');
-
-  if (parts.length !== 2 || !parts[0] || !parts[1]) {
-    throw new Error('Use Riot ID format GameName#TAG for both players.');
-  }
-
-  return {
-    gameName: parts[0].trim(),
-    tagLine: parts[1].trim()
-  };
-}
-
-function createRiotClient(input) {
-  const request = async (path) => {
-    const response = await fetchWithRetry(`https://${input.region}.api.riotgames.com${path}`, {
-      headers: {
-        'X-Riot-Token': input.apiKey
-      }
-    });
-
-    if (!response.ok) {
-      const detail = await safeJson(response);
-      const status = detail?.status?.message || response.statusText;
-
-      if (response.status === 401 && status.toLowerCase().includes('apikey')) {
-        throw new Error('Riot did not accept that API key. Paste a fresh RGAPI key from the Riot developer portal; development keys expire and stop working even when the format looks correct.');
-      }
-
-      throw new Error(`Riot API returned ${response.status}: ${status}`);
-    }
-
-    return response.json();
-  };
-
-  return {
-    account: ({ gameName, tagLine }) => request(`/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`),
-    matchIds: (puuid, start) => request(`/lol/match/v5/matches/by-puuid/${encodeURIComponent(puuid)}/ids?start=${start}&count=${batchSize}`),
-    match: (matchId) => request(`/lol/match/v5/matches/${encodeURIComponent(matchId)}`)
-  };
-}
-
-async function fetchWithRetry(url, options) {
-  let response = await fetch(url, options);
-
-  if (response.status === 429) {
-    const retryAfter = Number(response.headers.get('retry-after') || 2);
-    await sleep(Math.min(retryAfter, 10) * 1000);
-    response = await fetch(url, options);
-  }
-
-  return response;
-}
-
-async function findSharedMatchIds(client, firstPuuid, secondPuuid) {
-  const firstSeen = new Set();
-  const secondSeen = new Set();
-  const sharedSeen = new Set();
-  const shared = [];
-  let start = 0;
-  let firstDone = false;
-  let secondDone = false;
-
-  while (!firstDone || !secondDone) {
-    setMessage(`Scanning games ${start + 1}-${start + batchSize}.`);
-
-    const [firstPage, secondPage] = await Promise.all([
-      firstDone ? [] : client.matchIds(firstPuuid, start),
-      secondDone ? [] : client.matchIds(secondPuuid, start)
-    ]);
-
-    firstDone = firstPage.length < batchSize;
-    secondDone = secondPage.length < batchSize;
-
-    addMatches(firstPage, firstSeen, secondSeen, sharedSeen, shared);
-    addMatches(secondPage, secondSeen, firstSeen, sharedSeen, shared);
-    start += batchSize;
-  }
-
-  return shared;
-}
-
-function addMatches(matches, ownSeen, otherSeen, sharedSeen, shared) {
-  for (const matchId of matches) {
-    ownSeen.add(matchId);
-
-    if (otherSeen.has(matchId) && !sharedSeen.has(matchId)) {
-      sharedSeen.add(matchId);
-      shared.push(matchId);
-    }
-  }
-}
 
 function formatMatch(match, firstPuuid, secondPuuid) {
-  const first = match.info.participants.find((participant) => participant.puuid === firstPuuid);
-  const second = match.info.participants.find((participant) => participant.puuid === secondPuuid);
+  const first = match.info.participants.find(
+    (participant) => participant.puuid === firstPuuid
+  );
+  const second = match.info.participants.find(
+    (participant) => participant.puuid === secondPuuid
+  );
 
   return {
     id: match.metadata.matchId,
+    queueId: match.info.queueId,
     queue: queueNames.get(match.info.queueId) || `Queue ${match.info.queueId}`,
+    patch: extractPatch(match.info.gameVersion),
     startedAt: new Date(match.info.gameCreation),
     duration: formatDuration(match.info.gameDuration),
     gameMode: match.info.gameMode,
@@ -307,17 +117,89 @@ function formatParticipant(participant) {
   };
 }
 
-function renderResults(matches) {
-  resultList.innerHTML = matches.map((match) => {
-    const together = match.first.teamId === match.second.teamId;
-    const matchUrl = getLeagueOfGraphsUrl(match);
+function renderDuoSummary(matches) {
+  if (!matches.length) {
+    duoSummary.hidden = true;
+    duoSummaryMetrics.innerHTML = '';
+    return;
+  }
 
-    return `
+  const sameTeamMatches = matches.filter(
+    (match) => match.first.teamId === match.second.teamId
+  );
+  const sameTeamWins = sameTeamMatches.filter(
+    (match) => match.first.win && match.second.win
+  ).length;
+  const queueCounts = countBy(matches, (match) => match.queue);
+  const championPairs = countBy(
+    matches,
+    (match) => `${match.first.champion} + ${match.second.champion}`
+  );
+  const bestQueue = [...queueCounts.entries()].sort(
+    ([, first], [, second]) => second - first
+  )[0];
+  const bestPair = [...championPairs.entries()].sort(
+    ([, first], [, second]) => second - first
+  )[0];
+
+  duoSummaryMetrics.innerHTML = [
+    metricCard('Shared games', matches.length),
+    metricCard('Games on same team', sameTeamMatches.length),
+    metricCard(
+      'Same-team win rate',
+      sameTeamMatches.length
+        ? formatPercentage(getWinRate(sameTeamWins, sameTeamMatches.length))
+        : '—'
+    ),
+    metricCard('Most-played queue', bestQueue ? bestQueue[0] : '—'),
+    metricCard('Most-played pair', bestPair ? bestPair[0] : '—')
+  ].join('');
+
+  duoSummary.hidden = false;
+}
+
+function metricCard(label, value) {
+  return `
+    <article class="summary-metric-card">
+      <span>${escapeHtml(label)}</span>
+      <strong>${escapeHtml(value)}</strong>
+    </article>
+  `;
+}
+
+function countBy(items, getter) {
+  return items.reduce((counts, item) => {
+    const key = getter(item);
+    counts.set(key, (counts.get(key) || 0) + 1);
+    return counts;
+  }, new Map());
+}
+
+function getWinRate(wins, total) {
+  if (!total) {
+    return 0;
+  }
+
+  return wins / total;
+}
+
+function formatPercentage(value) {
+  return `${Math.round(value * 100)}%`;
+}
+
+function renderResults(matches) {
+  resultList.innerHTML = matches
+    .map((match) => {
+      const together = match.first.teamId === match.second.teamId;
+      const matchUrl = getMatchUrl(match.id);
+      const queue = queueNames.get(match.queueId) || match.queue;
+
+      return `
       <article class="match-card">
         <div class="match-heading">
           <div>
             <span class="match-date">${escapeHtml(formatDate(match.startedAt))}</span>
-            <h2>${escapeHtml(match.queue)}</h2>
+            <h3>${escapeHtml(queue)}</h3>
           </div>
           <span class="team-chip">${together ? 'Same team' : 'Opposite teams'}</span>
         </div>
@@ -337,61 +219,43 @@ function renderResults(matches) {
             <dd>${escapeHtml(match.gameMode)}</dd>
           </div>
           <div>
-            <dt>Match ID</dt>
-            <dd>${escapeHtml(match.id)}</dd>
+            <dt>Patch</dt>
+            <dd>${escapeHtml(match.patch || 'Unknown')}</dd>
           </div>
         </dl>
 
         <div class="match-actions">
-          <button class="copy-button" type="button" data-copy="${escapeHtml(match.id)}">Copy match ID</button>
           ${matchUrl ? `<a href="${escapeHtml(matchUrl)}" target="_blank" rel="noreferrer">Open match page</a>` : ''}
         </div>
       </article>
     `;
-  }).join('');
-
-  document.querySelectorAll('.copy-button').forEach((button) => {
-    button.addEventListener('click', async () => {
-      await navigator.clipboard.writeText(button.dataset.copy);
-      button.textContent = 'Copied';
-      setTimeout(() => {
-        button.textContent = 'Copy match ID';
-      }, 1400);
-    });
-  });
+    })
+    .join('');
+  resultList.querySelectorAll('img').forEach((img) =>
+    img.addEventListener(
+      'error',
+      () => {
+        img.hidden = true;
+      },
+      { once: true }
+    )
+  );
 }
 
 function renderPlayer(player) {
   return `
     <div class="player-card ${player.win ? 'winner' : ''}">
+      <span class="champion-portrait" aria-hidden="true"><span>${escapeHtml(player.champion.slice(0, 2))}</span><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/${encodeURIComponent(player.champion === 'FiddleSticks' ? 'Fiddlesticks' : player.champion)}.png" alt="" loading="lazy" width="44" height="44"></span><div class="player-identity">
       <span>${escapeHtml(player.name)}</span>
       <strong>${escapeHtml(player.champion)}</strong>
-      <small>${escapeHtml(player.kda)} - ${player.win ? 'Win' : 'Loss'}</small>
+      </div><small class="player-score"><span>${escapeHtml(player.kda)}</span><span class="outcome">${player.win ? 'Win' : 'Loss'}</span></small>
     </div>
   `;
 }
 
-function getLeagueOfGraphsUrl(match) {
-  const [platform, numericId] = match.id.split('_');
-  const regionSlug = platform?.replace(/[0-9]/g, '').toLowerCase();
-
-  if (!regionSlug || !numericId) {
-    return '';
-  }
-
-  return `https://www.leagueofgraphs.com/match/${regionSlug}/${numericId}`;
-}
-
-async function safeJson(response) {
-  try {
-    return await response.json();
-  } catch {
-    return null;
-  }
-}
-
-function setMessage(text) {
-  message.textContent = text;
+function extractPatch(gameVersion) {
+  const match = String(gameVersion || '').match(/\d+\.\d+/);
+  return match ? match[0] : 'unknown';
 }
 
 function formatDate(date) {
@@ -411,8 +275,10 @@ function titleCase(value) {
   return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
-function sleep(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
+function sortMatches(matches) {
+  return [...matches].sort(
+    (first, second) => second.startedAt - first.startedAt
+  );
 }
 
 function escapeHtml(value) {

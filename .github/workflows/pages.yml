@@ -30,6 +30,21 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Point Pages to the hosted application
+        run: |
+          cat > dist/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <meta http-equiv="refresh" content="0;url=https://duotrace.riftgg.workers.dev/">
+            <link rel="canonical" href="https://duotrace.riftgg.workers.dev/">
+            <title>DuoTrace</title>
+          </head>
+          <body><p><a href="https://duotrace.riftgg.workers.dev/">Open DuoTrace</a></p></body>
+          </html>
+          HTML
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v4
         with:
