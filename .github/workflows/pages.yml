@@ -30,6 +30,12 @@ jobs:
         run: npm ci
       - name: Build
         run: npm run build
+      - name: Unit tests
+        run: npm test
+      - name: Browser tests
+        env:
+          CI: 'true'
+        run: npm run test:browser
       - name: Point Pages to the hosted application
         run: |
           cat > dist/index.html <<'HTML'

@@ -4,11 +4,7 @@ import { getMatchUrl } from './search.js';
 import { connectPatches, filterByPatches } from './patches.js';
 
 const regions = ['americas', 'europe', 'asia', 'sea'];
-const patchSeasons = [
-  { label: 'Current season', prefix: '16', patches: 23 },
-  { label: '2025 season', prefix: '15', patches: 24 },
-  { label: '2024 season', prefix: '14', patches: 24 }
-];
+let championVersion = '';
 const queueNames = new Map([
   [400, 'Draft Pick'],
   [420, 'Ranked Solo/Duo'],
@@ -46,12 +42,12 @@ document.querySelector('#app').innerHTML = `
           <label><span>Second Riot ID</span><input id="playerTwo" autocomplete="off" spellcheck="false" placeholder="GameName#TAG" required /></label>
           <label class="region-field"><span>Region</span><select id="region">${regions.map((region) => `<option value="${region}">${titleCase(region)}</option>`).join('')}</select></label>
         </div>
-        <fieldset id="patchFilter" aria-describedby="patchSelection"></fieldset>
-        <p id="patchError" class="field-error" role="alert" hidden></p>
         <div class="search-footer">
-          <span id="patchSelection" aria-live="polite"></span>
+          <fieldset id="patchFilter" aria-describedby="patchSelection patchError"></fieldset>
+          <span id="patchSelection" class="visually-hidden" aria-live="polite"></span>
           <div class="actions"><button id="submitButton" type="submit">Find games</button><button id="stopButton" type="button" class="secondary" hidden>Stop search</button></div>
         </div>
+        <p id="patchError" class="field-error" role="alert" hidden></p>
       </form>
       <p class="limitations-panel">Older matches may be unavailable from Riot.</p>
     </section>
@@ -60,18 +56,16 @@ document.querySelector('#app').innerHTML = `
       <div class="results-heading"><h2>Matches</h2><div class="results-tools"><span id="resultCount"></span><button id="clearButton" type="button" class="secondary" hidden>Clear results</button></div></div>
       <div id="message" class="message" role="status" hidden></div>
       <div id="resultList" class="result-list"></div>
-      <div id="emptyState" class="empty-state"><h3>No search yet</h3><p>Enter two Riot IDs to see the games they share.</p></div>
     </section>
   </main>
 `;
-connectPatches(
-  patchSeasons.flatMap(({ prefix, patches }) =>
-    Array.from(
-      { length: patches },
-      (_, index) => `${prefix}.${patches - index}`
-    )
-  )
-);
+connectPatches((versions) => {
+  championVersion = versions[0];
+  document.querySelectorAll('img[data-champion]').forEach((image) => {
+    image.src = championImageUrl(image.dataset.champion);
+    image.hidden = false;
+  });
+});
 
 const resultList = document.querySelector('#resultList');
 const duoSummary = document.querySelector('#duoSummary');
@@ -245,12 +239,17 @@ function renderResults(matches) {
 function renderPlayer(player) {
   return `
     <div class="player-card ${player.win ? 'winner' : ''}">
-      <span class="champion-portrait" aria-hidden="true"><span>${escapeHtml(player.champion.slice(0, 2))}</span><img src="https://ddragon.leagueoflegends.com/cdn/16.23.1/img/champion/${encodeURIComponent(player.champion === 'FiddleSticks' ? 'Fiddlesticks' : player.champion)}.png" alt="" loading="lazy" width="44" height="44"></span><div class="player-identity">
+      <span class="champion-portrait" aria-hidden="true"><span>${escapeHtml(player.champion.slice(0, 2))}</span><img data-champion="${escapeHtml(player.champion)}" ${championVersion ? `src="${championImageUrl(player.champion)}"` : 'hidden'} alt="" loading="lazy" width="44" height="44"></span><div class="player-identity">
       <span>${escapeHtml(player.name)}</span>
       <strong>${escapeHtml(player.champion)}</strong>
       </div><small class="player-score"><span>${escapeHtml(player.kda)}</span><span class="outcome">${player.win ? 'Win' : 'Loss'}</span></small>
     </div>
   `;
+}
+
+function championImageUrl(champion) {
+  const name = champion === 'FiddleSticks' ? 'Fiddlesticks' : champion;
+  return `https://ddragon.leagueoflegends.com/cdn/${championVersion}/img/champion/${encodeURIComponent(name)}.png`;
 }
 
 function extractPatch(gameVersion) {

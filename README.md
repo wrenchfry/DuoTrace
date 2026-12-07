@@ -1,17 +1,19 @@
 # DuoTrace
 
-DuoTrace helps League of Legends players find games that two Riot IDs have in common.
+Find the League of Legends matches two Riot IDs have in common.
 
-Enter two Riot IDs in the `GameName#TAG` format, choose their server region, and DuoTrace searches the match history Riot makes available. It shows each shared game’s queue, duration, champions, KDA, patch, and whether the players were on the same team or opposing teams.
+[Open DuoTrace](https://duotrace.riftgg.workers.dev/)
 
-Searches start on the latest patch. Select multiple patch checkboxes to include games from any of those versions, expand Older patches for earlier releases, or choose All patches for an unrestricted search.
+![DuoTrace shared match search](docs/images/duotrace-preview.png)
 
-Shared games appear as the histories are scanned. Stop a search to keep the games found so far, or clear results to cancel and reset it. Scans check up to 10,000 games per player.
+## Features
 
-## Local development
+- Compare champions, KDA, and results for both players.
+- See whether they played as teammates or opponents.
+- Filter by patch or month, with results appearing as the search progresses.
 
-Run `npm ci`, copy `.dev.vars.example` to `.dev.vars`, and set `RIOT_API_KEY` there. Start the Worker with `npm run dev:api` and Vite with `npm run dev` in a second terminal. Vite forwards `/api` requests to the local Worker on port 8787.
+Match history is limited to the data Riot makes available.
 
-Run `npm test` for the search and Worker checks, `npm run build` for a production build, and `npm run deploy` to publish the Worker and frontend together.
+Built with JavaScript, Vite, the Riot API, and Cloudflare Workers.
 
-The live application is [duotrace.riftgg.workers.dev](https://duotrace.riftgg.workers.dev/). GitHub Pages redirects there because the search API runs in the Worker. Its API key is a Cloudflare secret; update it with `npx wrangler secret put RIOT_API_KEY`. Riot development keys expire after 24 hours, so a public application needs an appropriate longer-lived key. Never commit credentials.
+[Request-count comparisons](benchmarks/results.md) show when streaming makes the first shared result available and how repeated match lookups use the cache.
