@@ -20,6 +20,9 @@ export function connectSearch({
     get('submitButton').disabled = value;
     get('submitButton').textContent = value ? 'Searching…' : 'Find games';
     get('stopButton').hidden = !value;
+    get('patchFilter').disabled = value;
+    if (value && get('patchMenu').matches(':popover-open'))
+      get('patchMenu').hidePopover();
     if (value) get('clearButton').hidden = false;
     form.querySelectorAll('input, select').forEach((field) => {
       field.disabled = value;
@@ -37,7 +40,6 @@ export function connectSearch({
     clear();
     busy(false);
     get('message').hidden = true;
-    get('emptyState').hidden = false;
     get('clearButton').hidden = true;
     get('resultCount').textContent = '';
   });
@@ -50,7 +52,7 @@ export function connectSearch({
         first: parseRiotId(get('playerOne').value),
         second: parseRiotId(get('playerTwo').value),
         region: get('region').value,
-        patches: [...get('patchFilter').querySelectorAll('input:checked')].map(
+        patches: [...get('patchFilter').querySelectorAll('input[name="patch"]:checked')].map(
           (input) => input.value
         )
       };
@@ -59,7 +61,7 @@ export function connectSearch({
           'Select at least one patch, or choose All patches.';
         get('patchError').hidden = false;
         get('patchFilter').setAttribute('aria-invalid', 'true');
-        get('patchFilter').querySelector('input').focus();
+        get('patchToggle').focus();
         return;
       }
     } catch (error) {
@@ -70,7 +72,6 @@ export function connectSearch({
     const search = new AbortController();
     controller = search;
     clear();
-    get('emptyState').hidden = true;
     get('resultCount').textContent = 'Searching';
     busy(true);
     status('Finding both Riot accounts…');
